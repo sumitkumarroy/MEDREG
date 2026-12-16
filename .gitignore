@@ -1,1 +1,10 @@
+.env
 .venv/
+venv/
+__pycache__/
+*.py[cod]
+chroma_db/
+uploads/
+node_modules/
+frontend/dist/
+.pytest_cache/
