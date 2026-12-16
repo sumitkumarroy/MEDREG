@@ -12,15 +12,11 @@ MedRAG is a small full stack medical research assistant. It indexes text from up
 
 ## Run locally
 
-Prerequisites: Python 3.10+, Node.js 18+, Docker Desktop, and a Gemini API key.
+Prerequisites: Python 3.10+, Node.js 18+, a running PostgreSQL server, and a Gemini API key.
 
-1. Start PostgreSQL:
+1. Create a PostgreSQL database and configure the backend. In the `MEDREG` folder, copy `.env.example` to `.env` and set `DATABASE_URL` to that database, plus `GEMINI_API_KEY`.
 
-   ```bash
-   docker compose up -d postgres
-   ```
-
-2. Configure the backend. In the `MEDREG` folder, copy `.env.example` to `.env` and set `GEMINI_API_KEY`.
+2. Put the PDFs to search in the `data/` folder. The backend indexes new PDFs there at startup and registers them in PostgreSQL. Already indexed files are skipped on later starts.
 
 3. Install and start the Python API (from `MEDREG`):
 
@@ -44,7 +40,7 @@ Prerequisites: Python 3.10+, Node.js 18+, Docker Desktop, and a Gemini API key.
 
    Open [http://localhost:5173](http://localhost:5173).
 
-The first use downloads the sentence-transformer model, so indexing may take longer. PDF uploads are limited to 25 MB and need extractable text; scanned image PDFs need OCR before upload. PostgreSQL data, uploaded PDFs, and the Chroma index are kept locally in Docker's volume, `uploads/`, and `chroma_db/` respectively.
+The first use downloads the sentence-transformer model, so indexing may take longer. PDFs need extractable text; scanned image PDFs need OCR. PostgreSQL data and the Chroma index are kept in PostgreSQL and `chroma_db/` respectively.
 
 ## Configuration
 

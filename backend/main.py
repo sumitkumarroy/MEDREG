@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,14 +14,43 @@ load_dotenv()
 
 from .database import Base, SessionLocal, engine
 from .models import ChatMessage, ChatSession, Document, ProcessedFile
-from .rag import UPLOAD_DIR, generate_answer, ingest_pdf, retrieve_context
+from .rag import DATA_DIR, UPLOAD_DIR, generate_answer, ingest_pdf, retrieve_context
 from .schemas import AskRequest, MessageOut, SessionCreate, SessionOut
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    db = SessionLocal()
+    try:
+        for path in sorted(DATA_DIR.rglob("*.pdf")):
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if db.scalar(select(ProcessedFile).where(ProcessedFile.sha256 == digest)):
+                continue
+            try:
+                pages, chunks = ingest_pdf(path)
+                if chunks == 0:
+                    logger.warning("Skipping %s: no extractable text found", path)
+                    continue
+                doc = db.scalar(select(Document).where(Document.filename == path.name))
+                if doc is None:
+                    doc = Document(filename=path.name, page_count=pages, chunk_count=chunks)
+                    db.add(doc)
+                else:
+                    doc.page_count = pages
+                    doc.chunk_count = chunks
+                db.add(ProcessedFile(filename=path.name, sha256=digest))
+                db.commit()
+                logger.info("Indexed %s (%s pages, %s passages)", path.name, pages, chunks)
+            except Exception:
+                db.rollback()
+                logger.exception("Could not index PDF %s", path)
+    finally:
+        db.close()
     yield
 
 
@@ -106,14 +136,14 @@ def ask_question(session_id: int, payload: AskRequest, db: Session = Depends(get
     session = db.get(ChatSession, session_id)
     if not session:
         raise HTTPException(404, "Conversation not found.")
-    docs = db.scalars(select(Document.id)).first()
-    if docs is None:
-        raise HTTPException(400, "Upload a PDF before asking a question.")
     sources = retrieve_context(payload.question)
-    try:
-        answer = generate_answer(payload.question, sources)
-    except Exception as exc:
-        raise HTTPException(502, str(exc)) from exc
+    if not sources:
+        answer = "I couldn't find relevant information for this question in the indexed PDFs. Try rephrasing the question or asking about a topic covered in the library."
+    else:
+        try:
+            answer = generate_answer(payload.question, sources)
+        except Exception as exc:
+            raise HTTPException(502, str(exc)) from exc
     if session.title == "New conversation":
         session.title = payload.question[:72]
     db.add_all([ChatMessage(session_id=session_id, role="user", content=payload.question), ChatMessage(session_id=session_id, role="assistant", content=answer, sources=[{"filename": s["filename"], "page": s.get("page")} for s in sources])])
