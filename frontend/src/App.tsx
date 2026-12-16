@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import { Activity, ArrowUp, BookOpen, Check, FileText, Plus, Sparkles, Stethoscope, UploadCloud } from 'lucide-react'
+import { Activity, ArrowUp, BookOpen, Check, FileText, Plus, Sparkles, Stethoscope } from 'lucide-react'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 type Doc = { id: number; filename: string; pages: number; chunks: number }
@@ -19,9 +19,7 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
-  const [uploading, setUploading] = useState(false)
   const [notice, setNotice] = useState('')
-  const fileInput = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
   async function refresh() {
@@ -37,17 +35,8 @@ export default function App() {
     try { const chat = await request<Session>('/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'New conversation' }) }); setSessions(prev => [chat, ...prev]); setActive(chat.id); setNotice('') }
     catch (e) { setNotice((e as Error).message) }
   }
-  async function upload(file?: File) {
-    if (!file) return
-    setUploading(true); setNotice('')
-    const body = new FormData(); body.append('file', file)
-    try { const result = await request<Doc>('/documents', { method: 'POST', body }); setDocuments(prev => [result, ...prev]); setNotice(`${result.filename} is ready to search.`) }
-    catch (e) { setNotice((e as Error).message) }
-    finally { setUploading(false); if (fileInput.current) fileInput.current.value = '' }
-  }
   async function sendQuestion() {
     if (!question.trim() || busy) return
-    if (!documents.length) { setNotice('Add a PDF to your library before asking a question.'); return }
     setBusy(true); setNotice('')
     try {
       let sessionId = active
@@ -71,8 +60,8 @@ export default function App() {
     <main className="main">
       <header className="topbar"><div className="crumb">Workspace <span>/</span> <b>Ask your library</b></div><div className="top-status"><span className="status-dot"/> Library connected</div></header>
       <div className="content">
-        <section className="library-card"><div className="library-copy"><div className="eyebrow"><span className="eyebrow-icon"><BookOpen size={14}/></span> YOUR KNOWLEDGE BASE</div><h1>Medical library</h1><p>Ground your research in the documents you trust.</p><div className="library-stats"><span><b>{documents.length.toString().padStart(2, '0')}</b> documents</span><i/><span><b>{documents.reduce((sum, d) => sum + d.pages, 0).toLocaleString()}</b> pages indexed</span></div></div><div className="upload-box"><div className="upload-icon"><UploadCloud size={21}/></div><b>Add research documents</b><span>Upload PDFs to make them searchable</span><button className="upload-button" onClick={() => fileInput.current?.click()} disabled={uploading}>{uploading ? <><span className="spinner"/> Processing…</> : <><Plus size={15}/> Upload PDF</>}</button><small>PDF up to 25 MB</small><input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={e => upload(e.target.files?.[0])}/></div>
-          {documents.length > 0 && <div className="document-list">{documents.map(doc => <div className="document-row" key={doc.id}><span className="pdf-icon"><FileText size={16}/></span><div className="doc-name"><b>{doc.filename}</b><small>{doc.pages} pages · {doc.chunks} passages</small></div><span className="indexed"><Check size={12}/> Indexed</span></div>)}</div>}
+        <section className="library-card"><div className="library-copy"><div className="eyebrow"><span className="eyebrow-icon"><BookOpen size={14}/></span> YOUR KNOWLEDGE BASE</div><h1>Medical library</h1><p>Ground your research in the documents you trust.</p><div className="library-stats"><span><b>{documents.length.toString().padStart(2, '0')}</b> documents</span><i/><span><b>{documents.reduce((sum, d) => sum + d.pages, 0).toLocaleString()}</b> pages indexed</span></div></div><div className="upload-box"><div className="upload-icon"><BookOpen size={21}/></div><b>Research library ready</b><span>PDFs in the data folder are indexed automatically when the backend starts.</span><small>Ask a question below to search the library</small></div>
+          {documents.length > 0 ? <div className="document-list">{documents.map(doc => <div className="document-row" key={doc.id}><span className="pdf-icon"><FileText size={16}/></span><div className="doc-name"><b>{doc.filename}</b><small>{doc.pages} pages · {doc.chunks} passages</small></div><span className="indexed"><Check size={12}/> Indexed</span></div>)}</div> : <div className="document-list"><p className="muted small">No readable PDFs were found in the data folder.</p></div>}
         </section>
         <section className="chat-section"><div className="chat-heading"><div><div className="eyebrow">AI RESEARCH ASSISTANT</div><h2>Ask your documents</h2></div><span className="model-pill"><span className="model-dot"/> Gemini · grounded answers</span></div>
           {!messages.length && <div className="welcome"><span className="welcome-icon"><Stethoscope size={23}/></span><h3>What would you like to explore?</h3><p>Ask a question and MedRAG will find relevant passages in your library.</p><div className="suggestions"><button onClick={() => setQuestion('What are the key findings in my research papers?')}>Summarize key findings <span>↗</span></button><button onClick={() => setQuestion('Compare the evidence across my documents.')}>Compare evidence <span>↗</span></button><button onClick={() => setQuestion('What do my documents say about diagnosis and treatment?')}>Explore a topic <span>↗</span></button></div></div>}

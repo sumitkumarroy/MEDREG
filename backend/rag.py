@@ -9,6 +9,7 @@ from sentence_transformers import SentenceTransformer
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = BASE_DIR / "data"
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
 CHROMA_DIR = Path(os.getenv("CHROMA_DIR", str(BASE_DIR / "chroma_db")))
 
@@ -51,10 +52,17 @@ def retrieve_context(question: str, limit: int = 5) -> list[dict]:
     if collection.count() == 0:
         return []
     embedding = get_embedding_model().encode([question]).tolist()
-    result = collection.query(query_embeddings=embedding, n_results=min(limit, collection.count()))
+    result = collection.query(
+        query_embeddings=embedding,
+        n_results=min(limit, collection.count()),
+        include=["documents", "metadatas"],
+    )
     documents = result.get("documents", [[]])[0]
     metadatas = result.get("metadatas", [[]])[0]
-    return [{"text": text, "filename": meta.get("source", "Unknown document"), "page": meta.get("page")} for text, meta in zip(documents, metadatas)]
+    return [
+        {"text": text, "filename": meta.get("source", "Unknown document"), "page": meta.get("page")}
+        for text, meta in zip(documents, metadatas)
+    ]
 
 
 def generate_answer(question: str, sources: list[dict]) -> str:
@@ -64,8 +72,8 @@ def generate_answer(question: str, sources: list[dict]) -> str:
     import google.generativeai as genai
 
     genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(os.getenv("GEMINI_MODEL", "gemini-1.5-flash"))
+    model = genai.GenerativeModel(os.getenv("GEMINI_MODEL", "gemini-3.8-flash"))
     context = "\n\n".join(f"[{item['filename']}, page {item.get('page')}]: {item['text']}" for item in sources[:4])
-    prompt = f"You are a medical literature assistant. Answer only from the supplied documents. If they do not contain enough information, say so. Cite sources inline using [filename, page]. This is educational information, not medical advice.\n\nDocuments:\n{context or 'No documents are available.'}\n\nQuestion: {question}"
+    prompt = f"You are a medical literature assistant. Answer only from the supplied documents. If they do not contain relevant information or enough evidence, clearly say that the indexed documents do not answer the question. Cite each factual claim inline using [filename, page]. This is educational information, not medical advice.\n\nDocuments:\n{context or 'No relevant passages were found in the indexed documents.'}\n\nQuestion: {question}"
     response = model.generate_content(prompt)
     return (response.text or "I could not generate an answer from the available documents.").strip()
